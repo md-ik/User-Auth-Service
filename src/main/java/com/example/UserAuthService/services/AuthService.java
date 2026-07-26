@@ -1,4 +1,6 @@
 package com.example.UserAuthService.services;
+import com.example.UserAuthService.clients.EmailDto;
+import com.example.UserAuthService.clients.KafkaProducerClient;
 import com.example.UserAuthService.exceptions.PasswordMismatchException;
 import com.example.UserAuthService.exceptions.UserAlreadyExistsException;
 import com.example.UserAuthService.exceptions.UserNotSignedUpException;
@@ -7,12 +9,16 @@ import com.example.UserAuthService.models.State;
 import  com.example.UserAuthService.models.User;
 import com.example.UserAuthService.repos.RoleRepo;
 import com.example.UserAuthService.repos.UserRepo;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class AuthService implements  IAuthService {
@@ -21,6 +27,11 @@ public class AuthService implements  IAuthService {
 
     @Autowired
     private RoleRepo roleRepo;
+
+    @Autowired
+    KafkaProducerClient kafkaProducerClient;
+
+    private ObjectMapper objectMapper;
 
     public User signup(String name, String email, String password) {
         Optional<User> optional = userRepo.findByEmail(email);
@@ -46,7 +57,20 @@ public class AuthService implements  IAuthService {
         roles.add(role);
 
         user.setRoles(roles);
-        return userRepo.save(user);
+//        return userRepo.save(user);
+        User savedUser = userRepo.save(user);
+        EmailDto emailDto = new EmailDto();
+        emailDto.setTo(email);
+        emailDto.setFrom("mdikrark13@gmail.com");
+        emailDto.setSubject("Welcome to Kafka Messaging");
+        emailDto.setBody("Have a good learning experience");
+        try{
+            String message = objectMapper.writeValueAsString(emailDto);
+            kafkaProducerClient.sendMessage("signup",message);
+        }catch (JsonProcessingException exception){
+            throw new RuntimeException("Something went bad");
+        }
+        return savedUser;
     }
 
     public User login(String email, String password) {
@@ -62,4 +86,32 @@ public class AuthService implements  IAuthService {
         user.setPassword(null);
         return user;
     }
+    @Transactional
+    public  User assignRole(String email,List<Role> roles){
+        User user = userRepo.findByEmail(email)
+                .orElseThrow(() ->
+                        new UserNotSignedUpException("User not found with email: " + email));
+
+        List<Role> assignedRoles = new ArrayList<>();
+
+        for (Role requestRole : roles) {
+
+            Role role = roleRepo.findByValue(requestRole.getValue())
+                    .orElseGet(() -> {
+                        Role newRole = new Role();
+                        newRole.setValue(requestRole.getValue());
+                        return roleRepo.save(newRole);
+                    });
+
+            // Avoid duplicate roles
+            if (!user.getRoles().contains(role)) {
+                assignedRoles.add(role);
+            }
+        }
+
+        user.getRoles().addAll(assignedRoles);
+        return userRepo.save(user);
+
+    }
+
 }

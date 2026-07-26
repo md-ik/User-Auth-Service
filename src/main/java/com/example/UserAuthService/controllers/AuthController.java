@@ -3,6 +3,7 @@ package com.example.UserAuthService.controllers;
 import com.example.UserAuthService.dtos.LoginRequestDto;
 import com.example.UserAuthService.dtos.SignupRequestDto;
 import com.example.UserAuthService.dtos.UserDto;
+import com.example.UserAuthService.exceptions.UnAuthorizedAccessException;
 import com.example.UserAuthService.models.Role;
 import com.example.UserAuthService.models.User;
 import com.example.UserAuthService.services.IAuthService;
@@ -10,10 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,6 +47,15 @@ public class AuthController {
 
             throw exception;
         }
+    }
+    @PatchMapping("/assignROle")
+    public ResponseEntity<UserDto> updateUserRole(@RequestBody SignupRequestDto signupRequestDto){
+        boolean admin  = true;
+        if(!admin){
+            throw  new UnAuthorizedAccessException("Only admin can assign role");
+        }
+        User user  = authService.assignRole(signupRequestDto.getEmail(),signupRequestDto.getRoles());
+        return new ResponseEntity<>(from(user),HttpStatus.OK);
     }
 
     public UserDto from(User user) {
